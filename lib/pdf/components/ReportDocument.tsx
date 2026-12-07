@@ -127,6 +127,7 @@ export function ReportDocument({ job, images, locale, imageDataMap = {} }: Repor
     detectionSummary: isJa ? '検出サマリー' : '검출 요약',
     imageDetail: isJa ? '画像詳細' : '이미지 상세',
     noDetection: isJa ? '異常なし' : '이상 없음',
+    analysisFailed: isJa ? '解析失敗 — 再検査が必要です' : '분석 실패 — 재검사가 필요합니다',
     confidence: isJa ? '信頼度' : '신뢰도',
     disclaimer: isJa
       ? '本レポートはAI解析による参考データであり、法的判断の根拠として使用することはできません。最終的な安全審査の責任は、図面を承認する専門技術者にあります。'
@@ -162,7 +163,7 @@ export function ReportDocument({ job, images, locale, imageDataMap = {} }: Repor
       <Page size="A4" style={{ ...pageStyle, padding: 0 }}>
 
         {/* 헤더 밴드 */}
-        <View style={{ backgroundColor: '#1e3a5f', paddingTop: 44, paddingBottom: 32, paddingLeft: 40, paddingRight: 40 }}>
+        <View style={{ backgroundColor: '#1e3a5f', paddingTop: 32, paddingBottom: 24, paddingLeft: 40, paddingRight: 40 }}>
           <Text style={{ fontSize: 16, color: '#93c5fd', marginBottom: 10, letterSpacing: 1 }}>
             CRACKSCAN  ·  AI CRACK INSPECTION REPORT
           </Text>
@@ -178,10 +179,10 @@ export function ReportDocument({ job, images, locale, imageDataMap = {} }: Repor
         </View>
 
         {/* 본문 */}
-        <View style={{ paddingTop: 28, paddingBottom: 100, paddingLeft: 40, paddingRight: 40 }}>
+        <View style={{ paddingTop: 20, paddingBottom: 90, paddingLeft: 40, paddingRight: 40 }}>
 
           {/* 건물명 */}
-          <View style={{ marginBottom: 20 }}>
+          <View style={{ marginBottom: 14 }}>
             <Text style={styles.label}>{labels.location}</Text>
             <Text style={{ fontSize: 28, fontWeight: 'bold', color: '#1a1a1a' }}>
               {job.location_label ?? '—'}
@@ -189,7 +190,7 @@ export function ReportDocument({ job, images, locale, imageDataMap = {} }: Repor
           </View>
 
           {/* 날짜 + 이미지 수 */}
-          <View style={{ flexDirection: 'row', gap: 40, marginBottom: 24 }}>
+          <View style={{ flexDirection: 'row', gap: 40, marginBottom: 16 }}>
             <View>
               <Text style={styles.label}>{labels.date}</Text>
               <Text style={{ fontSize: 20 }}>{formattedDate}</Text>
@@ -204,8 +205,8 @@ export function ReportDocument({ job, images, locale, imageDataMap = {} }: Repor
 
           {/* 심각도 통계 카드 */}
           {job.severity_summary && (
-            <View style={{ marginBottom: 28 }}>
-              <Text style={{ ...styles.label, marginBottom: 12 }}>{labels.detectionSummary}</Text>
+            <View style={{ marginBottom: 18 }}>
+              <Text style={{ ...styles.label, marginBottom: 10 }}>{labels.detectionSummary}</Text>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 {(['safe', 'low', 'medium', 'critical'] as const).map((sev) => {
                   const count = job.severity_summary?.[sev] ?? 0
@@ -216,14 +217,14 @@ export function ReportDocument({ job, images, locale, imageDataMap = {} }: Repor
                         flex: 1,
                         backgroundColor: SEVERITY_COLORS[sev],
                         borderRadius: 6,
-                        paddingTop: 16,
-                        paddingBottom: 16,
+                        paddingTop: 10,
+                        paddingBottom: 10,
                         paddingLeft: 8,
                         paddingRight: 8,
                         alignItems: 'center',
                       }}
                     >
-                      <Text style={{ fontSize: 32, fontWeight: 'bold', color: '#fff', marginBottom: 4 }}>
+                      <Text style={{ fontSize: 26, fontWeight: 'bold', color: '#fff', marginBottom: 2 }}>
                         {count}
                       </Text>
                       <Text style={{ fontSize: 14, color: '#fff' }}>
@@ -323,12 +324,16 @@ export function ReportDocument({ job, images, locale, imageDataMap = {} }: Repor
             {/* 어노테이션 이미지 */}
             {imgSrc && (
               <View style={styles.imageWrapper}>
-                <Image src={imgSrc} style={{ width: '100%' }} />
+                {/* 세로로 긴 사진이 페이지를 다 차지해 검출 카드가 다음 장으로 밀리지 않도록 높이 제한 */}
+                <Image src={imgSrc} style={{ width: '100%', maxHeight: 300, objectFit: 'contain' }} />
               </View>
             )}
 
             {/* 검출 목록 */}
-            {detections.length === 0 ? (
+            {img.status === 'failed' ? (
+              // 분석 실패를 "이상 없음"으로 보이게 하면 잘못된 안전 판정이 되므로 별도 표시
+              <Text style={{ color: '#ef4444', marginTop: 10, fontSize: 20 }}>{labels.analysisFailed}</Text>
+            ) : detections.length === 0 ? (
               <Text style={{ color: '#22c55e', marginTop: 10, fontSize: 20 }}>{labels.noDetection}</Text>
             ) : (
               detections.map((d, i) => {
@@ -339,6 +344,7 @@ export function ReportDocument({ job, images, locale, imageDataMap = {} }: Repor
                 return (
                   <View
                     key={i}
+                    wrap={false}
                     style={{
                       marginBottom: 10,
                       paddingTop: 10, paddingBottom: 10, paddingLeft: 14, paddingRight: 10,

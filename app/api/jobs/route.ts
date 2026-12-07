@@ -52,8 +52,8 @@ export async function POST(req: NextRequest) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
-  // ── usage 증가 ───────────────────────────────────────────
-  await db.rpc('increment_usage', { p_user_id: user.id, p_period: period })
+  // 사용량(usage)은 여기서 차감하지 않는다 — 업로드가 끝나고 분석을 시작할 때
+  // /api/jobs/[jobId]/process 에서 차감한다 (업로드 실패 시 사용량이 소모되지 않도록).
 
   return NextResponse.json({ job }, { status: 201 })
 }

@@ -1,4 +1,4 @@
-import { task, logger } from '@trigger.dev/sdk/v3'
+import { task, logger, tasks, idempotencyKeys } from '@trigger.dev/sdk/v3'
 import sharp from 'sharp'
 import { createClient } from '@supabase/supabase-js'
 import { detectCracks } from '@/lib/ml/claude-detector'
@@ -19,9 +19,48 @@ interface ProcessImagePayload {
   locale: 'ko' | 'ja'
 }
 
+/**
+ * 잡의 모든 이미지가 끝났으면(completed 또는 failed) PDF 생성을 트리거한다.
+ * - 카운터가 아니라 이미지 상태로 판단 → 실패한 이미지가 있어도 잡이 '처리 중'에 멈추지 않음
+ * - 이미지 여러 장이 동시에 끝나도 global idempotency key로 PDF는 한 번만 생성
+ */
+async function finishJobIfDone(jobId: string) {
+  const { data: job } = await supabase
+    .from('analysis_jobs' as any)
+    .select('image_count')
+    .eq('id', jobId)
+    .single()
+
+  const { count: doneCount } = await supabase
+    .from('analysis_images' as any)
+    .select('id', { count: 'exact', head: true })
+    .eq('job_id', jobId)
+    .in('status', ['completed', 'failed'])
+
+  if (!job || doneCount == null || doneCount < (job as any).image_count) return
+
+  const idempotencyKey = await idempotencyKeys.create(`generate-pdf-${jobId}`, { scope: 'global' })
+  await tasks.trigger('generate-pdf', { jobId }, { idempotencyKey })
+}
+
 export const processImageTask = task({
   id: 'process-image',
   queue: { concurrencyLimit: 3 }, // Claude API RPS 제한 대응
+
+  // 재시도(trigger.config.ts: 최대 3회)까지 모두 실패한 뒤 한 번 호출된다
+  onFailure: async ({ payload, error }) => {
+    const { jobId, imageId } = payload as ProcessImagePayload
+    const message = error instanceof Error ? error.message : String(error)
+    logger.error('Image processing failed after retries', { imageId, error: message })
+
+    await supabase
+      .from('analysis_images' as any)
+      .update({ status: 'failed', error_message: message })
+      .eq('id', imageId)
+
+    await finishJobIfDone(jobId)
+  },
+
   run: async (payload: ProcessImagePayload) => {
     const { jobId, imageId, storagePath, locale } = payload
 
@@ -31,7 +70,8 @@ export const processImageTask = task({
       .update({ status: 'processing' })
       .eq('id', imageId)
 
-    try {
+    // 에러는 잡지 않고 그대로 던진다 → Trigger.dev가 재시도하고, 최종 실패 시 onFailure 실행
+    {
       // 2. Supabase Storage 다운로드
       const { data: fileData, error: downloadError } = await supabase.storage
         .from('crack-images')
@@ -75,12 +115,13 @@ export const processImageTask = task({
 
       // 어노테이션 이미지 Storage 저장
       const annotatedPath = storagePath.replace('/original/', '/annotated/')
-      await supabase.storage
+      const { error: annotatedError } = await supabase.storage
         .from('crack-images')
         .upload(annotatedPath, annotatedBuffer, { contentType: 'image/jpeg', upsert: true })
+      if (annotatedError) throw new Error(`Annotated upload failed: ${annotatedError.message}`)
 
       // 6. 결과 저장 (GPS 포함)
-      await supabase
+      const { error: saveError } = await supabase
         .from('analysis_images' as any)
         .update({
           status: 'completed',
@@ -90,29 +131,13 @@ export const processImageTask = task({
           gps_altitude,
         })
         .eq('id', imageId)
+      if (saveError) throw new Error(`Result save failed: ${saveError.message}`)
 
-      // 7. completed_count 원자적 증가
+      // 7. completed_count 원자적 증가 (화면 진행률 표시용)
       await supabase.rpc('increment_job_completed_count' as any, { p_job_id: jobId })
 
-      // 8. 모든 이미지 완료 시 generate-pdf 트리거
-      const { data: job } = await supabase
-        .from('analysis_jobs' as any)
-        .select('image_count, completed_count')
-        .eq('id', jobId)
-        .single()
-
-      if (job && (job as any).completed_count >= (job as any).image_count) {
-        const { tasks } = await import('@trigger.dev/sdk/v3')
-        await tasks.trigger('generate-pdf', { jobId })
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unknown error'
-      logger.error('Image processing failed', { imageId, error: message })
-
-      await supabase
-        .from('analysis_images' as any)
-        .update({ status: 'failed', error_message: message })
-        .eq('id', imageId)
+      // 8. 모든 이미지가 끝났으면 generate-pdf 트리거
+      await finishJobIfDone(jobId)
     }
   },
 })

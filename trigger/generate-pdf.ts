@@ -45,6 +45,24 @@ export const generatePdfTask = task({
     const images = (job as any).analysis_images as any[]
     const profile = (job as any).profiles
 
+    // 모든 이미지가 실패했으면 "이상 없음" 보고서를 만들지 않고 잡을 실패 처리
+    if (images.length > 0 && images.every((img) => img.status === 'failed')) {
+      await supabase.from('analysis_jobs').update({ status: 'failed' }).eq('id', jobId)
+      logger.warn('All images failed — job marked failed, no PDF', { jobId })
+      return
+    }
+
+    // severity_summary 집계 — PDF 표지에 쓰이므로 렌더링 전에 계산 (실패 이미지는 제외)
+    const summary = { safe: 0, low: 0, medium: 0, critical: 0 }
+    for (const img of images) {
+      if (img.status !== 'completed') continue
+      const detections: any[] = img.crack_detections ?? []
+      for (const d of detections) {
+        const s = d.severity as keyof typeof summary
+        if (s in summary) summary[s]++
+      }
+    }
+
     // 어노테이션 이미지 다운로드 → base64 변환 (PDF에 삽입)
     const imageDataMap: Record<string, string> = {}
     for (const img of images) {
@@ -61,7 +79,12 @@ export const generatePdfTask = task({
 
     // PDF 생성 (@react-pdf/renderer)
     const pdfBuffer = await renderToBuffer(
-      ReportDocument({ job: job as any, images, locale: profile?.locale ?? 'ko', imageDataMap })
+      ReportDocument({
+        job: { ...(job as any), severity_summary: summary },
+        images,
+        locale: profile?.locale ?? 'ko',
+        imageDataMap,
+      })
     )
 
     // Supabase Storage 저장
@@ -79,16 +102,6 @@ export const generatePdfTask = task({
       storage_path: reportPath,
     })
     if (reportError) logger.warn('reports upsert failed', { reportError })
-
-    // severity_summary 집계
-    const summary = { safe: 0, low: 0, medium: 0, critical: 0 }
-    for (const img of images) {
-      const detections: any[] = img.crack_detections ?? []
-      for (const d of detections) {
-        const s = d.severity as keyof typeof summary
-        if (s in summary) summary[s]++
-      }
-    }
 
     // 잡 완료 처리
     await supabase

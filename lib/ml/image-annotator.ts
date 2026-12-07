@@ -1,5 +1,15 @@
-import { createCanvas, loadImage } from '@napi-rs/canvas'
+import { createCanvas, loadImage, GlobalFonts } from '@napi-rs/canvas'
 import type { CrackDetection } from './claude-detector'
+import { NOTO_SANS_KR_B64 } from '@/lib/pdf/fonts-base64'
+
+// 워커(Linux 컨테이너)에는 시스템 글꼴이 없어 'sans-serif' 텍스트가 그려지지 않는다.
+// 번들에 포함된 Noto Sans KR을 직접 등록해 라벨을 그린다.
+const LABEL_FONT = 'CrackScanLabel'
+function ensureLabelFont() {
+  if (GlobalFonts.has(LABEL_FONT)) return
+  const b64 = NOTO_SANS_KR_B64.replace(/^data:font\/ttf;base64,/, '')
+  GlobalFonts.register(Buffer.from(b64, 'base64'), LABEL_FONT)
+}
 
 const SEVERITY_COLORS: Record<string, string> = {
   safe: '#22c55e',
@@ -29,6 +39,8 @@ export async function annotateImage(
     return canvas.toBuffer('image/jpeg', 90)
   }
 
+  ensureLabelFont()
+
   for (const d of detections) {
     const color = SEVERITY_COLORS[d.severity] ?? '#ff0000'
     const x = d.bbox.x * width
@@ -44,7 +56,7 @@ export async function annotateImage(
     // 신뢰도 레이블 배경
     const label = `${Math.round(d.confidence * 100)}%`
     const fontSize = Math.max(12, width * 0.018)
-    ctx.font = `bold ${fontSize}px sans-serif`
+    ctx.font = `${fontSize}px ${LABEL_FONT}`
     const textMetrics = ctx.measureText(label)
     const padX = 4
     const padY = 2

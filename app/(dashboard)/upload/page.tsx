@@ -94,10 +94,14 @@ export default function UploadPage() {
             }
           }
           xhr.onload = () => {
+            // 서버가 거부한 경우(4xx/5xx)에도 onload가 호출되므로 상태 코드로 성공 여부를 판단
+            const ok = xhr.status < 300
             setFiles((prev) =>
-              prev.map((f, i) => (i === idx ? { ...f, progress: 100, status: 'done' } : f))
+              prev.map((f, i) =>
+                i === idx ? { ...f, progress: ok ? 100 : f.progress, status: ok ? 'done' : 'error' } : f
+              )
             )
-            resolve(xhr.status < 300)
+            resolve(ok)
           }
           xhr.onerror = () => {
             setFiles((prev) =>

@@ -46,9 +46,12 @@ export async function detectCracks(
 ): Promise<DetectCracksResult> {
   const base64 = imageBuffer.toString('base64')
 
+  // Haiku 5.5: adaptive thinking이 기본 ON → 응답 앞에 thinking 블록이 올 수 있고,
+  // thinking 토큰도 max_tokens에 포함되므로 여유 있게 잡는다.
   const response = await anthropic.messages.create({
-    model: 'claude-sonnet-4-5',
-    max_tokens: 1024,
+    model: 'claude-haiku-5-5',
+    max_tokens: 16000,
+    output_config: { effort: 'medium' },
     messages: [
       {
         role: 'user',
@@ -63,19 +66,25 @@ export async function detectCracks(
     ],
   })
 
-  const rawText = response.content[0].type === 'text' ? response.content[0].text.trim() : ''
-
-  let detections: CrackDetection[] = []
-  try {
-    // 응답에 JSON 외 텍스트가 섞인 경우 추출
-    const jsonMatch = rawText.match(/\{[\s\S]*\}/)
-    if (jsonMatch) {
-      const parsed = JSON.parse(jsonMatch[0])
-      detections = Array.isArray(parsed.detections) ? parsed.detections : []
-    }
-  } catch {
-    // 파싱 실패 시 빈 배열 반환 (처리 중단하지 않음)
+  if (response.stop_reason === 'refusal') {
+    throw new Error('AI가 이미지 분석을 거부했습니다 (refusal)')
   }
+
+  // 블록 위치가 아니라 type으로 text 블록을 찾는다 (thinking 블록이 먼저 올 수 있음)
+  const rawText = response.content
+    .filter((b): b is Anthropic.TextBlock => b.type === 'text')
+    .map((b) => b.text)
+    .join('')
+    .trim()
+
+  // 응답에 JSON 외 텍스트가 섞인 경우 추출.
+  // 파싱 실패를 "균열 없음"으로 처리하면 잘못된 안전 판정이 보고서에 실리므로 에러로 올린다.
+  const jsonMatch = rawText.match(/\{[\s\S]*\}/)
+  if (!jsonMatch) {
+    throw new Error(`AI 응답에서 JSON을 찾지 못했습니다 (stop_reason: ${response.stop_reason})`)
+  }
+  const parsed = JSON.parse(jsonMatch[0])
+  const detections: CrackDetection[] = Array.isArray(parsed.detections) ? parsed.detections : []
 
   return { detections, rawText }
 }

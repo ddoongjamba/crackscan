@@ -30,7 +30,10 @@ export async function POST(req: NextRequest) {
 
   if (!job) return NextResponse.json({ error: 'Job not found' }, { status: 404 })
 
-  const storagePath = `jobs/${user.id}/${jobId}/original/${Date.now()}_${fileName}`
+  // Storage 키에는 ASCII만 허용된다 — 한글·특수문자 파일명("지하 2층 균열 (1).jpg")을 그대로 넣으면
+  // 업로드가 InvalidKey로 거부된다. 경로는 랜덤 ID로 만들고 원래 파일명은 file_name 컬럼에만 저장한다.
+  const ext = (fileName.split('.').pop() ?? '').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
+  const storagePath = `jobs/${user.id}/${jobId}/original/${Date.now()}_${crypto.randomUUID()}.${ext}`
 
   // Supabase Storage presigned upload URL 발급 (Vercel 4.5MB body 제한 우회)
   const { data, error } = await supabase.storage
