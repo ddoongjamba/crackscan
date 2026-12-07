@@ -117,7 +117,7 @@ export default function UploadPage() {
     )
 
     if (uploadResults.some((r) => r === false)) {
-      setError('일부 이미지 업로드에 실패했습니다. 다시 시도해주세요.')
+      setError('일부 이미지 업로드에 실패했습니다. 다시 시도해주세요. 계속 실패하면 yahjbc@gmail.com으로 알려주세요.')
       setSubmitting(false)
       return
     }

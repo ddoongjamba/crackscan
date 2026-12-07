@@ -26,7 +26,11 @@ export default function MarketingLayout({ children }: { children: React.ReactNod
 
       {/* 푸터 */}
       <footer className="border-t py-8 text-center text-sm text-gray-400">
-        © 2026 CrackScan. All rights reserved.
+        <p>© 2026 CrackScan. All rights reserved.</p>
+        <p className="mt-2">
+          문의:{' '}
+          <a href="mailto:yahjbc@gmail.com" className="underline hover:text-gray-600">yahjbc@gmail.com</a>
+        </p>
       </footer>
     </div>
   )

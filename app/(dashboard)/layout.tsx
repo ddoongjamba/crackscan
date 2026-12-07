@@ -23,6 +23,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </div>
       </header>
       <main>{children}</main>
+      <footer className="py-8 text-center text-sm text-gray-400">
+        문제가 있거나 궁금한 점이 있으면{' '}
+        <a href="mailto:yahjbc@gmail.com" className="underline hover:text-gray-600">yahjbc@gmail.com</a>
+        으로 연락주세요.
+      </footer>
     </div>
   )
 }
